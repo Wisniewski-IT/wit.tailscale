@@ -1,2 +1,15 @@
 ---
-# handlers file for wit.
+# handlers file for wit.tailscale
+
+- name: Restart Tailscale
+  ansible.builtin.systemd:
+    name: tailscaled
+    state: restarted
+
+- name: Display Tailscale Auth URL
+  ansible.builtin.debug:
+    msg: |
+      Tailscale authentication required!
+      Visit the URL displayed in the 'tailscale up' command output to authenticate.
+      Or run: tailscale up --authkey=YOUR_AUTH_KEY
+  when: tailscale_auth is defined and tailscale_auth.rc == 0

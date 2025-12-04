@@ -1,2 +1,10 @@
 ---
-# defaults file for wit.
+# defaults file for wit.tailscale
+
+tailscale_install: "no"  # no|once|update|force|remove
+tailscale_state: "present"  # present/latest/absent
+tailscale_auth_key: ""  # For automated auth
+tailscale_up_args: ""  # Additional args for tailscale up
+tailscale_accept_routes: false
+tailscale_advertise_routes: ""
+tailscale_debug: false

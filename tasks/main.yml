@@ -1,8 +1,94 @@
 ---
-# tasks file for wit.
+# tasks file for wit.tailscale
 
 - name: Import DNS hostip check from wit.dnstools
   ansible.builtin.include_role:
     name: wit.dnstools
     tasks_from: checkhostip
   when: not (common_skip_dns_check | default(false) | bool)
+
+- name: Install Tailscale repository key
+  ansible.builtin.get_url:
+    url: https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg
+    dest: /usr/share/keyrings/tailscale-archive-keyring.gpg
+    mode: '0644'
+  when: ansible_distribution == "Ubuntu" and tailscale_install != "no"
+
+- name: Add Tailscale repository
+  ansible.builtin.lineinfile:
+    path: /etc/apt/sources.list.d/tailscale.list
+    line: "deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] https://pkgs.tailscale.com/stable/ubuntu noble main"
+    state: present
+    create: yes
+  when: ansible_distribution == "Ubuntu" and tailscale_install != "no"
+
+- name: Update apt cache
+  ansible.builtin.apt:
+    update_cache: yes
+  when: ansible_distribution == "Ubuntu" and tailscale_install != "no"
+  changed_when: false
+
+- name: Install Tailscale package
+  ansible.builtin.apt:
+    name: tailscale
+    state: "{{ tailscale_state | default('present') }}"
+  when: ansible_distribution == "Ubuntu" and tailscale_install != "no"
+
+- name: Start and enable Tailscale service
+  ansible.builtin.systemd:
+    name: tailscaled
+    state: started
+    enabled: yes
+  when: tailscale_install != "no"
+
+- name: Check if Tailscale is already authenticated
+  ansible.builtin.command: tailscale status
+  register: tailscale_status
+  failed_when: false
+  changed_when: false
+  when: tailscale_install != "no"
+
+- name: Authenticate Tailscale (manual auth required)
+  ansible.builtin.command: tailscale up {{ tailscale_up_args | default('') }}
+  register: tailscale_auth
+  when: 
+    - tailscale_install != "no"
+    - tailscale_status.rc != 0
+    - tailscale_auth_key | default('') == ""
+  notify: Display Tailscale Auth URL
+
+- name: Authenticate Tailscale (with auth key)
+  ansible.builtin.command: tailscale up --authkey={{ tailscale_auth_key }} {{ tailscale_up_args | default('') }}
+  when: 
+    - tailscale_install != "no"
+    - tailscale_status.rc != 0
+    - tailscale_auth_key | default('') != ""
+
+- name: Configure Tailscale settings
+  ansible.builtin.lineinfile:
+    path: /etc/default/tailscaled
+    regexp: '^FLAGS='
+    line: 'FLAGS="--accept-routes={{ tailscale_accept_routes | default("false") | lower }} {{ "--advertise-routes=" + tailscale_advertise_routes if tailscale_advertise_routes else "" }}"'
+  when: 
+    - tailscale_install != "no"
+    - (tailscale_accept_routes | default(false) or tailscale_advertise_routes | default('') != "")
+  notify: Restart Tailscale
+
+- name: Allow all traffic from Tailscale interface
+  ansible.builtin.iptables:
+    chain: INPUT
+    in_interface: tailscale0
+    jump: ACCEPT
+    comment: Allow all traffic from Tailscale VPN
+  when: tailscale_install != "no"
+
+- name: Install iptables-persistent for rule persistence
+  ansible.builtin.apt:
+    name: iptables-persistent
+    state: present
+  when: tailscale_install != "no"
+
+- name: Save iptables rules
+  ansible.builtin.shell: netfilter-persistent save
+  when: tailscale_install != "no"
+  changed_when: false
