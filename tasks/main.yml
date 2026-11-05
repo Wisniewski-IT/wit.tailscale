@@ -59,6 +59,7 @@
 
 - name: Authenticate Tailscale (with auth key)
   ansible.builtin.command: tailscale up --authkey={{ tailscale_auth_key }} {{ tailscale_up_args | default('') }}
+  no_log: true
   when: 
     - tailscale_install != "no"
     - tailscale_status.rc != 0
